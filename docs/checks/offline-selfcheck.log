@@ -1,34 +1,48 @@
 offline self-check: no database, no container runtime, no network
-[1/6] idempotent-insert-sql
+[1/9] imports-without-env
+  ok  app.main imports with DATABASE_URL, TEST_DATABASE_URL and REVIEW_SERVICE_TOKEN unset
+  ok  the imported application exposes 9 routes
+  PASS
+[2/9] idempotent-insert-sql
   ok  build_insert_statement compiles to INSERT ... ON CONFLICT (gw_request_id) DO NOTHING
   ok  the statement returns drafts.id (a conflict returns no row)
   ok  no SAVEPOINT anywhere in the compiled statement
   ok  gw_request_id travels as a bound parameter, never as concatenated text
   ok  table DDL carries UNIQUE (gw_request_id) as constraint uq_drafts_gw_request_id
   PASS
-[2/6] outbox-table-sql
+[3/9] outbox-table-sql
   ok  ai_draft_events.draft_id is a foreign key to drafts.id with ON DELETE RESTRICT
   ok  ix_ai_draft_events_pending is partial: WHERE (published_at IS NULL)
   PASS
-[3/6] ai-content-schema-gate
+[4/9] ai-content-schema-gate
   ok  a compliant ai_review.draft v1 payload raises nothing
   ok  dropping required field bullets raises SchemaViolation(schema_validation_failed)
   ok  adding an undeclared field raises SchemaViolation(schema_validation_failed)
   ok  an unregistered schema_id raises SchemaViolation(schema_not_found)
   PASS
-[4/6] level-decisions
+[5/9] level-decisions
   ok  7 (feature_code, requested_level, confidence) combinations match
   ok  the expected (final_level, status, reason) triples
   PASS
-[5/6] outbox-payload
+[6/9] outbox-payload
   ok  EVENT_FOR_STATUS maps effective/rejected/expired to ai.draft.effective/rejected/expired
   ok  every payload carries non-empty draft_id, feature_code, source_type, source_id
   ok  payload draft_id equals the draft id, so a subscriber can deduplicate on it
   PASS
-[6/6] migration-graph
+[7/9] migration-graph
   ok  alembic/versions resolves revision 0001 without a database connection
   ok  revision 0001 has down_revision None (single root of the graph)
   ok  the script directory head is 0001
   PASS
-SUMMARY: 6 checks, 6 passed, 0 failed, 19 assertions
+[8/9] error-envelopes
+  ok  not_effective_detail(pending_review|rejected|expired) yields exactly {code, status}
+  ok  the 409 detail is asserted field by field, not just by status code
+  ok  the 422 body is keyed by code as well and carries a non-empty errors list
+  PASS
+[9/9] request-contract
+  ok  DraftEnqueueRequest declares exactly the ten request fields
+  ok  no payload/blob/user-session field is part of the request model
+  ok  an extra payload field is rejected by extra="forbid"
+  PASS
+SUMMARY: 9 checks, 9 passed, 0 failed, 27 assertions
 RESULT: offline self-check passed

@@ -1,0 +1,13 @@
+# pattern | hits | where
+1. hardcoded-conn | 0 | -
+2. hardcoded-conn | 0 | -
+3. loopback-name | 0 | -
+4. loopback-ip | 0 | -
+5. api-key-prefix | 0 | -
+6. auth-scheme | 0 | -
+7. boilerplate | 0 | -
+8. boilerplate | 0 | -
+9. boilerplate | 0 | -
+10. boilerplate | 0 | -
+11. capture-verb | 0 | -
+TOTAL | 0 | tracked files: 72

@@ -39,6 +39,7 @@ function Invoke-Check {
 }
 
 Invoke-Check 'python scripts/offline_selfcheck.py' @('scripts\offline_selfcheck.py') 'docs\checks\offline-selfcheck.log'
+Invoke-Check 'python scripts/hygiene_scan.py' @('scripts\hygiene_scan.py') 'docs\checks\hygiene-scan-out.log'
 Invoke-Check 'python -m mypy' @('-m', 'mypy') 'docs\checks\mypy.log'
 Invoke-Check 'python -m ruff check .' @('-m', 'ruff', 'check', '.') 'docs\checks\ruff.log'
 Invoke-Check 'python -m ruff format --check .' @('-m', 'ruff', 'format', '--check', '.') 'docs\checks\ruff-format.log'

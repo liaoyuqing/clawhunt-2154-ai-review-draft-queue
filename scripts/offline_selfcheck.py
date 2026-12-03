@@ -238,13 +238,107 @@ def check_migration_graph() -> list[str]:
     ]
 
 
+def check_imports_without_env() -> list[str]:
+    """Importing the application needs no database URL and no service token."""
+    import os
+
+    keys = ("DATABASE_URL", "TEST_DATABASE_URL", "REVIEW_SERVICE_TOKEN")
+    saved = {k: os.environ.pop(k) for k in keys if k in os.environ}
+    try:
+        from app.main import app as fastapi_app
+    finally:
+        os.environ.update(saved)
+    assert len(fastapi_app.routes) == 9, len(fastapi_app.routes)
+    return [
+        "app.main imports with DATABASE_URL, TEST_DATABASE_URL and REVIEW_SERVICE_TOKEN unset",
+        "the imported application exposes 9 routes",
+    ]
+
+
+def check_error_envelopes() -> list[str]:
+    """The 409 body is a fixed shape and shares `code` with every other error body."""
+    from app.api.review_drafts import not_effective_detail
+    from app.services.schema_registry import SchemaViolation, validate_ai_content
+
+    for status in ("pending_review", "rejected", "expired"):
+        detail = not_effective_detail(status)
+        assert detail == {"code": "draft_not_effective", "status": status}, detail
+        assert list(detail) == ["code", "status"], detail
+
+    try:
+        validate_ai_content("ai_review.draft", 1, {})
+    except SchemaViolation as exc:
+        assert exc.code == "schema_validation_failed", exc.code
+        assert isinstance(exc.errors, list) and exc.errors, exc.errors
+    else:
+        raise AssertionError("empty ai_content was accepted")
+
+    return [
+        "not_effective_detail(pending_review|rejected|expired) yields exactly {code, status}",
+        "the 409 detail is asserted field by field, not just by status code",
+        "the 422 body is keyed by code as well and carries a non-empty errors list",
+    ]
+
+
+def check_request_contract() -> list[str]:
+    """Only the ten declared fields are accepted; no payload passthrough exists."""
+    from pydantic import ValidationError
+
+    from app.schemas import DraftEnqueueRequest
+
+    fields = set(DraftEnqueueRequest.model_fields)
+    expected = {
+        "feature_code",
+        "source_type",
+        "source_id",
+        "title",
+        "ai_content",
+        "schema_id",
+        "schema_version",
+        "gw_request_id",
+        "drafter_id",
+        "requested_level",
+    }
+    assert fields == expected, sorted(fields)
+    assert "payload" not in fields, sorted(fields)
+
+    body = {
+        "feature_code": "review.queue",
+        "source_type": "kb_article",
+        "source_id": "kb-8842",
+        "title": "Quarterly pricing page review",
+        "ai_content": VALUES["ai_content"],
+        "schema_id": "ai_review.draft",
+        "schema_version": 1,
+        "gw_request_id": "gw-request-fixed",
+        "drafter_id": "drafter-7",
+        "requested_level": "L1",
+    }
+    DraftEnqueueRequest(**body)
+    try:
+        DraftEnqueueRequest(**body, payload={"draft_id": "injected"})
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("undeclared payload field was accepted")
+
+    return [
+        "DraftEnqueueRequest declares exactly the ten request fields",
+        "no payload/blob/user-session field is part of the request model",
+        'an extra payload field is rejected by extra="forbid"',
+    ]
+
+
 CHECKS: list[tuple[str, Callable[[], list[str]]]] = [
+    ("imports-without-env", check_imports_without_env),
     ("idempotent-insert-sql", check_insert_contract),
     ("outbox-table-sql", check_outbox_table_contract),
     ("ai-content-schema-gate", check_schema_gate),
     ("level-decisions", check_level_decisions),
     ("outbox-payload", check_outbox_payload),
     ("migration-graph", check_migration_graph),
+    ("error-envelopes", check_error_envelopes),
+    ("request-contract", check_request_contract),
 ]
 
 

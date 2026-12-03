@@ -1,9 +1,10 @@
 ﻿# command | EXIT | seconds | key output (raw logs live next to this file)
 python scripts/offline_selfcheck.py | EXIT=0 | 2s | RESULT: offline self-check passed
+python scripts/hygiene_scan.py | EXIT=0 | 2s | RESULT: hygiene scan passed
 python -m mypy | EXIT=0 | 2s | Success: no issues found in 18 source files
 python -m ruff check . | EXIT=0 | 1s | All checks passed!
-python -m ruff format --check . | EXIT=0 | 1s | 37 files already formatted
-python -m pytest -v --tb=short | EXIT=0 | 32s | ======================= 62 passed, 1 warning in 29.36s ========================
+python -m ruff format --check . | EXIT=0 | 1s | 38 files already formatted
+python -m pytest -v --tb=short | EXIT=0 | 30s | ======================= 62 passed, 1 warning in 27.78s ========================
 python -m compileall -q app alembic tests | EXIT=0 | 1s | no output, open the log
 python scripts/import_check.py | EXIT=0 | 2s | routes: 9
 alembic upgrade head | EXIT=0 | 2s | INFO  [alembic.runtime.migration] Will assume transactional DDL.

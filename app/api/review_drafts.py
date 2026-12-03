@@ -39,6 +39,11 @@ def _uuid_header(name: str, raw: str | None) -> uuid.UUID | None:
         ) from exc
 
 
+def not_effective_detail(status: str) -> dict[str, str]:
+    """Detail body of the 409: every error carries `code`, a state error adds `status`."""
+    return {"code": "draft_not_effective", "status": status}
+
+
 def _enqueue_response(
     draft: Draft, created: bool, event_ids: list[uuid.UUID]
 ) -> DraftEnqueueResponse:
@@ -118,10 +123,7 @@ def read_effective_content(
     if draft is None or draft.deleted_at is not None:
         raise HTTPException(status_code=404, detail={"code": "draft_not_found"})
     if draft.status != "effective":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "draft_not_effective", "status": draft.status},
-        )
+        raise HTTPException(status_code=409, detail=not_effective_detail(draft.status))
     assert draft.effective_at is not None
     return EffectiveContentResponse(
         draft_id=draft.id,

@@ -76,4 +76,4 @@ tests/test_state_machine.py::test_requested_level_is_never_downgraded PASSED [10
     _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================= 62 passed, 1 warning in 29.36s ========================
+======================= 62 passed, 1 warning in 27.78s ========================

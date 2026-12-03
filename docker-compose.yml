@@ -1,0 +1,28 @@
+# PostgreSQL 16 for the draft queue. The database is not part of this repository:
+# this file only describes how to start it, nothing is hosted for you.
+# Copy .env.example to .env and set POSTGRES_PASSWORD before `docker compose up -d db`.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: ai-review-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env first}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_review}
+    ports:
+      - "${PG_PORT:-15433}:5432"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_review}
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    volumes:
+      - ai-review-pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+
+volumes:
+  ai-review-pgdata:

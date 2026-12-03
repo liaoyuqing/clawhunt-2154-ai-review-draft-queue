@@ -20,11 +20,11 @@
 </head>
 <body>
 <h1>AI 复核草稿队列 · 验收证据</h1>
-<div class="meta">生成时间 2026-12-03 16:27:47 UTC · 数据来源 docs/checks/*.log</div>
+<div class="meta">生成时间 2026-12-03 18:15:15 UTC · 数据来源 docs/checks/*.log</div>
 <div class="kv">
-  <div><div class="big">47</div><div>pytest 通过</div></div>
+  <div><div class="big">58</div><div>pytest 通过</div></div>
   <div><div class="big">0</div><div>pytest 失败</div></div>
-  <div><div class="big">23</div><div>状态项记录</div></div>
+  <div><div class="big">29</div><div>状态项记录</div></div>
   <div><div class="big">5</div><div>已注册端点方法</div></div>
 </div>
 
@@ -55,6 +55,12 @@
 <tr><td>投递</td><td>首次失败后重投</td><td>attempt_count=1，available_at 后移，重投成功 published_at 非空</td><td>attempt_count=1，退避期内 claimed=0，到点后 delivered=1</td><td>docs/checks/pytest.log test_failed_delivery_is_retried_after_backoff</td></tr>
 <tr><td>投递</td><td>订阅方去重</td><td>同一 draft_id 重复投递只应用 1 次</td><td>processed=1，duplicate=1</td><td>docs/checks/pytest.log test_receiver_dedupes_redelivered_events_by_draft_id</td></tr>
 <tr><td>迁移</td><td>alembic upgrade head 与模型一致性</td><td>0001 (head)，alembic check 无差异</td><td>0001 (head)，No new upgrade operations detected.</td><td>docs/checks/alembic-upgrade.log docs/checks/alembic-check.log</td></tr>
+<tr><td>配置</td><td>REVIEW_SERVICE_TOKEN 为空</td><td>抛 ConfigurationError 且提示 REVIEW_SERVICE_TOKEN</td><td>抛出，消息含 REVIEW_SERVICE_TOKEN 与 not set</td><td>docs/checks/pytest.log test_require_service_token_rejects_an_empty_value</td></tr>
+<tr><td>配置</td><td>REVIEW_SERVICE_TOKEN 为纯空白</td><td>抛 ConfigurationError</td><td>抛出</td><td>docs/checks/pytest.log test_require_service_token_rejects_whitespace_only</td></tr>
+<tr><td>配置</td><td>缺 token 启动服务</td><td>启动即失败，不监听端口</td><td>TestClient(app) 在 lifespan 抛 ConfigurationError</td><td>docs/checks/pytest.log test_startup_refuses_to_boot_without_the_token</td></tr>
+<tr><td>配置</td><td>缺 DATABASE_URL 启动服务</td><td>启动即失败</td><td>抛 ConfigurationError 且消息含 DATABASE_URL</td><td>docs/checks/pytest.log test_startup_refuses_to_boot_without_the_database_url</td></tr>
+<tr><td>配置</td><td>app/ 下是否存在默认 token 字面量</td><td>0 处命中</td><td>扫描 app/**/*.py 得 offenders=[]（0 处）</td><td>docs/checks/pytest.log test_repository_ships_no_default_service_token</td></tr>
+<tr><td>环境</td><td>docker-compose.yml 定义</td><td>pg16 镜像 + pg_isready 健康检查 + 15433 映射 + 口令取环境变量</td><td>四项断言通过</td><td>docs/checks/pytest.log test_compose_defines_postgres_16_with_a_healthcheck</td></tr>
 </tbody>
 </table>
 
@@ -70,7 +76,7 @@
 </tbody>
 </table>
 
-<h2 id="test-summary">pytest 实测（47 passed, 1 warning）</h2>
+<h2 id="test-summary">pytest 实测（58 passed, 1 warning）</h2>
 <table id="test-table">
 <thead><tr><th>用例文件</th><th>通过数</th></tr></thead>
 <tbody>
@@ -79,6 +85,8 @@
 <tr><td>tests/test_ac3_transaction.py</td><td>4</td></tr>
 <tr><td>tests/test_ac4_effective_content.py</td><td>7</td></tr>
 <tr><td>tests/test_auth.py</td><td>5</td></tr>
+<tr><td>tests/test_compose_contract.py</td><td>3</td></tr>
+<tr><td>tests/test_config_gate.py</td><td>8</td></tr>
 <tr><td>tests/test_outbox_dispatch.py</td><td>6</td></tr>
 <tr><td>tests/test_state_machine.py</td><td>9</td></tr>
 </tbody>

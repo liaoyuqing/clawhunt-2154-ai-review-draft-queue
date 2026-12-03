@@ -7,14 +7,14 @@ from collections.abc import Iterator
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.config import get_settings
+from app.config import get_settings, require_database_url
 
 _engines: dict[str, Engine] = {}
 _factories: dict[str, sessionmaker[Session]] = {}
 
 
 def get_engine() -> Engine:
-    url = get_settings().database_url
+    url = require_database_url(get_settings())
     engine = _engines.get(url)
     if engine is None:
         engine = create_engine(url, pool_pre_ping=True, future=True)
@@ -23,7 +23,7 @@ def get_engine() -> Engine:
 
 
 def get_session_factory() -> sessionmaker[Session]:
-    url = get_settings().database_url
+    url = require_database_url(get_settings())
     factory = _factories.get(url)
     if factory is None:
         factory = sessionmaker(bind=get_engine(), expire_on_commit=False, autoflush=False)

@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from sqlalchemy.orm import Session
 
-from app.auth import require_service_token
+from app.auth import verify_service_token
 from app.db import get_session
 from app.models import Draft
 from app.schemas import (
@@ -25,7 +25,7 @@ from app.services.schema_registry import SchemaViolation
 router = APIRouter(prefix="/api/review", tags=["review-drafts"])
 
 SessionDep = Annotated[Session, Depends(get_session)]
-AuthDep = Annotated[str, Depends(require_service_token)]
+AuthDep = Annotated[str, Depends(verify_service_token)]
 
 
 def _uuid_header(name: str, raw: str | None) -> uuid.UUID | None:

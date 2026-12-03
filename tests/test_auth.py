@@ -34,11 +34,13 @@ def test_healthz_does_not_need_a_token():
     assert response.json() == {"status": "ok"}
 
 
-def test_missing_server_token_answers_503(monkeypatch):
+def test_unset_server_token_answers_503(monkeypatch):
+    """Start-up needs a token; if it disappears at runtime the gate answers 503."""
     from app.main import app
 
-    monkeypatch.delenv("REVIEW_SERVICE_TOKEN", raising=False)
+    monkeypatch.setenv("REVIEW_SERVICE_TOKEN", "token-for-the-startup-check")
     with TestClient(app) as configured_client:
+        monkeypatch.delenv("REVIEW_SERVICE_TOKEN", raising=False)
         configured_client.headers.update({"X-Service-Token": "anything"})
         response = configured_client.post(ENDPOINT, json=build_payload())
     assert response.status_code == 503

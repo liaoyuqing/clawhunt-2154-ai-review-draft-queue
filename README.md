@@ -37,30 +37,43 @@ app/
   workers/outbox_dispatcher.py 至少一次投递任务（FOR UPDATE SKIP LOCKED + 指数退避）
   subscribers/reference_receiver.py 订阅方参考实现（按 draft_id 去重）
 alembic/versions/0001_create_drafts_and_ai_draft_events.py  唯一一条迁移
-tests/                        47 条用例，跑真实 PostgreSQL 16
+tests/                        58 条用例，跑真实 PostgreSQL 16
 scripts/                      取证脚本（schema 快照、证据页、截图）
 docs/checks/                  命令原始输出与 ac-states.log
 docs/evidence/                截图与证据页
 ```
 
-## 3. 依赖安装
+## 3. 依赖安装与数据库启动
+
+两条安装命令都要跑：先装运行依赖，再装开发 / 测试依赖。
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate            # Windows: .venv\\Scripts\\activate
-pip install -r requirements-dev.txt
+pip install -r requirements.txt         # 运行依赖（FastAPI / SQLAlchemy / Alembic / psycopg / jsonschema）
+pip install -r requirements-dev.txt     # 开发与测试依赖（pytest / ruff / mypy / httpx）
 ```
 
-生产只需要 `requirements.txt`；`requirements-dev.txt` 额外含 pytest / ruff / mypy。
+数据库不在本仓库内，仓库只提供 `docker-compose.yml` 与启动命令，不依赖任何外部托管服务。镜像 `pgvector/pgvector:pg16` 基于 PostgreSQL 16，附带 pgvector（本模块只用核心能力，扩展预装以便同库共存）。
+
+```bash
+cp .env.example .env            # 填入 POSTGRES_PASSWORD 与 REVIEW_SERVICE_TOKEN
+docker compose up -d db
+docker compose exec db pg_isready -U postgres -d ai_review   # 期望 accepting connections，退出码 0
+export DATABASE_URL="postgresql+psycopg://postgres:<db-password>@<db-host>:15433/ai_review"
+alembic upgrade head            # 期望 0001 (head)
+```
+
+容器内的库名是 `ai_review`，宿主端口由 `.env` 的 `PG_PORT` 决定（默认 15433）。`db` 服务带 `pg_isready` 健康检查，`docker compose ps` 的 STATUS 出现 `healthy` 即就绪；也可用 `docker compose exec db pg_isready -U <user> -d <database>` 的退出码判断（0 就绪）。
 
 ## 4. 环境变量（对接点）
 
-所有配置与密钥只从环境变量读取，代码与仓库内没有任何真实口令。
+所有配置与密钥只从环境变量读取，代码与仓库内没有任何真实口令，也没有任何默认凭证。`DATABASE_URL` 与 `REVIEW_SERVICE_TOKEN` 缺失时，进程在启动阶段直接抛 `ConfigurationError` 退出（见 `app/config.py` 的 `require_database_url` / `require_service_token` 与 `app/main.py` 的 lifespan），不会带着空串或字面量跑起来。
 
 | 变量 | 必填 | 用途 |
 | --- | --- | --- |
-| `DATABASE_URL` | 是 | PostgreSQL 16 连接串，形如 `postgresql+psycopg://<user>:<password>@<host>:<port>/<database>`，服务与 Alembic 共用 |
-| `REVIEW_SERVICE_TOKEN` | 是 | 内部调用方共享的服务凭证；请求头 `X-Service-Token` 必须与它逐字相同。未配置时所有业务端点返回 503 |
+| `DATABASE_URL` | 是 | PostgreSQL 16 连接串，形如 `postgresql+psycopg://<user>:<password>@<db-host>:<port>/<database>`，服务、Alembic 与 pytest 共用；缺失时启动即失败 |
+| `REVIEW_SERVICE_TOKEN` | 是 | 内部调用方共享的服务凭证；请求头 `X-Service-Token` 必须与它逐字相同。缺失时服务启动即失败（不回退任何默认值）；运行期被摘掉时业务端点返回 503 |
 | `OUTBOX_SUBSCRIBER_URL` | 投递任务必填 | 订阅方 webhook 地址，接收 `ai_draft_events` 事件 |
 | `OUTBOX_BATCH_SIZE` | 否（默认 50） | 单轮最多领取事件条数 |
 | `OUTBOX_MAX_ATTEMPTS` | 否（默认 8） | 单条事件最大投递次数，超过后不再领取 |
@@ -92,6 +105,8 @@ alembic check              # 期望 No new upgrade operations detected.
 ```bash
 uvicorn app.main:app --host <bind-address> --port 8080
 ```
+
+启动前先导出 `DATABASE_URL` 与 `REVIEW_SERVICE_TOKEN`：lifespan 会调用 `validate_runtime_config()`，任一缺失立即抛 `ConfigurationError` 并让进程退出（退出码非 0），不会以空凭证对外提供接口。
 
 接口文档随服务在 `/docs`、`/openapi.json`（FastAPI 自带，仅内网使用）。
 
@@ -161,12 +176,12 @@ uvicorn app.main:app --host <bind-address> --port 8080
 测试只跑真实 PostgreSQL 16，没有 SQLite 回退；连不上库就直接退出（退出码 2），不会静默跳过。
 
 ```bash
-export TEST_DATABASE_URL='postgresql+psycopg://<user>:<password>@<host>:<port>/<database>'
-export REVIEW_SERVICE_TOKEN='test-service-token'
+export TEST_DATABASE_URL='postgresql+psycopg://<user>:<password>@<db-host>:15433/ai_review'
+export REVIEW_SERVICE_TOKEN='<service-token>'
 python -m pytest -v
 ```
 
-`conftest.py` 在会话开始时执行 `alembic upgrade head`（顺带验证迁移），每个用例结束后 `TRUNCATE drafts, ai_draft_events`。
+`TEST_DATABASE_URL` 与 `REVIEW_SERVICE_TOKEN` 必须显式给出（没有默认值），`conftest.py` 在会话开始时执行 `alembic upgrade head`（顺带验证迁移），每个用例结束后 `TRUNCATE drafts, ai_draft_events`。
 
 | 文件 | 覆盖 |
 | --- | --- |
@@ -176,7 +191,9 @@ python -m pytest -v
 | `tests/test_ac4_effective_content.py` | `pending_review` / `rejected` / `expired` → 409；生效 → 200 且内容逐字相等；未知 id → 404；无凭证 → 401 |
 | `tests/test_state_machine.py` | 级别状态机 7 组参数化用例 + 缺置信度 + 级别不降级 |
 | `tests/test_outbox_dispatch.py` | 只投一次、失败退避后重投、按 `draft_id` 去重、应用失败释放 claim、非 2xx 视为投递失败、请求头与请求体 |
-| `tests/test_auth.py` | 无凭证 401、错凭证 401、服务端未配置 503、健康检查免鉴权、非法 `X-Org-Id` 400 |
+| `tests/test_auth.py` | 无凭证 401、错凭证 401、运行期缺 token 503、健康检查免鉴权、非法 `X-Org-Id` 400 |
+| `tests/test_config_gate.py` | `require_service_token` 对空值 / 纯空白抛 `ConfigurationError`；缺 token 或缺 `DATABASE_URL` 时启动即失败；`app/` 下无任何默认 token 字面量 |
+| `tests/test_compose_contract.py` | `docker-compose.yml` 用 `pgvector/pgvector:pg16`、带 `pg_isready` 健康检查、端口 15433、口令只从环境变量取、挂载扩展初始化脚本 |
 
 ## 10. 证据
 
@@ -191,3 +208,4 @@ python -m pytest -v
 3. schema 注册表在代码内维护，新增 schema 需发版；未做运行时注册接口（需求未要求）。
 4. outbox 投递只实现 HTTP webhook 一种通道；事件表保留 `deleted_at`，归档清理任务不在本单范围。
 5. 幂等键是全局唯一（不是按 `feature_code` 分域）；同一 `gw_request_id` 换了内容再次提交仍返回首次草稿，调用方应保证请求号唯一。
+6. `docker-compose.yml` 只面向本机 / 内网开发与验收；生产部署应把同一份 PostgreSQL 16 交给平台自有的数据库服务，并把 `DATABASE_URL` 指向它。本机验收使用的 PostgreSQL 16.16 实例即通过 `DATABASE_URL` 接入，与 compose 定义等价。

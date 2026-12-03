@@ -1,0 +1,25 @@
+# 字段固定为五列：AC / 状态项 / 期望 / 实测 / 证据文件
+# 实测值全部来自 docs/checks 下当轮命令输出，没有手写估计。
+AC1 | 同一 gw_request_id 连续提交两次 | drafts=1，两次响应 draft_id 字符串相等 | drafts=1，draft_id 相等，状态码 201 后 200，idempotent_replay=true | docs/checks/pytest.log test_second_submit_returns_the_same_draft_id
+AC1 | 同一 gw_request_id 提交三次 | ai_draft_events=1，事件 draft_id 指向唯一草稿 | events=1，event.draft_id 与 drafts.id 相等 | docs/checks/pytest.log test_replay_does_not_add_a_second_event
+AC1 | 6 线程并发同一 gw_request_id | drafts=1，ai_draft_events=1 | 两表均为 1，6 个响应 draft_id 全等 | docs/checks/pytest.log test_parallel_submits_still_create_one_draft
+AC1 | 数据库唯一索引 | uq_drafts_gw_request_id 存在且拒绝第二行 | 索引存在，第二行抛 IntegrityError，drafts=1 | docs/checks/pytest.log test_unique_index_is_present_and_enforced_by_postgres
+AC2 | 7 种不合规 ai_content | 每次 422 且 drafts=0、ai_draft_events=0 | 7/7 返回 422 schema_validation_failed，两表 0 条 | docs/checks/pytest.log test_invalid_ai_content_returns_422_and_writes_nothing
+AC2 | 未登记的 schema_id | 422 schema_not_found，不落库 | 422 schema_not_found，drafts=0 | docs/checks/pytest.log test_unknown_schema_id_returns_422
+AC2 | 未登记的 schema_version | 422 schema_version_not_found，不落库 | 422 schema_version_not_found，drafts=0 | docs/checks/pytest.log test_unknown_schema_version_returns_422
+AC2 | 422 之后用同一 gw_request_id 重提正确内容 | 201 且 drafts=1 | 201，drafts=1 | docs/checks/pytest.log test_rejected_payload_does_not_consume_the_request_id
+AC3 | outbox 插入后抛异常（服务层同一事务） | 回滚后 drafts=0 且 ai_draft_events=0 | 事务内两表各 1 条，回滚后两表均 0 条 | docs/checks/pytest.log test_rollback_after_outbox_insert_leaves_zero_rows
+AC3 | outbox 写入抛异常（经 HTTP） | 500，回滚后两表均 0 条 | 500，drafts=0，ai_draft_events=0 | docs/checks/pytest.log test_api_rolls_back_both_tables_when_outbox_write_raises
+AC3 | 生效草稿与事件提交 | 同一事务产生 1 草稿 + 1 条 ai.draft.effective | join 查询命中 1 行，状态 effective | docs/checks/pytest.log test_effective_draft_and_event_are_committed_together
+AC3 | pending_review 草稿 | drafts=1，ai_draft_events=0 | 1 与 0 | docs/checks/pytest.log test_pending_draft_commits_no_event
+AC4 | pending_review 读取 effective-content | 409 且 status=pending_review | 409，detail={code:draft_not_effective,status:pending_review} | docs/checks/pytest.log test_pending_draft_returns_409
+AC4 | effective 读取 effective-content | 200 且 content 与入参逐字相等 | 200，content 相等，draft_id 相等 | docs/checks/pytest.log test_effective_draft_returns_the_content
+AC4 | rejected 读取 effective-content | 409 且 status=rejected | 409，status=rejected，事件 1 条 | docs/checks/pytest.log test_rejected_draft_returns_409
+AC4 | expired 读取 effective-content | 409 且 status=expired | 409，status=expired | docs/checks/pytest.log test_expired_draft_returns_409
+AC4 | 不存在的 draft_id | 404 draft_not_found | 404 draft_not_found | docs/checks/pytest.log test_unknown_draft_returns_404
+AC4 | 无服务凭证读取 | 401 invalid_service_token | 401 invalid_service_token | docs/checks/pytest.log test_effective_content_rejects_anonymous_callers
+鉴权 | 入队缺凭证 / 错凭证 / 服务端未配置 | 401 / 401 / 503 | 401 / 401 / 503 | docs/checks/pytest.log test_auth.py 五条
+级别 | 状态机 7 组参数化 + 2 条单元用例 | final_level 与 status 符合规则表 | 9/9 与规则表一致 | docs/checks/pytest.log test_state_machine.py
+投递 | 首次失败后重投 | attempt_count=1，available_at 后移，重投成功 published_at 非空 | attempt_count=1，退避期内 claimed=0，到点后 delivered=1 | docs/checks/pytest.log test_failed_delivery_is_retried_after_backoff
+投递 | 订阅方去重 | 同一 draft_id 重复投递只应用 1 次 | processed=1，duplicate=1 | docs/checks/pytest.log test_receiver_dedupes_redelivered_events_by_draft_id
+迁移 | alembic upgrade head 与模型一致性 | 0001 (head)，alembic check 无差异 | 0001 (head)，No new upgrade operations detected. | docs/checks/alembic-upgrade.log docs/checks/alembic-check.log

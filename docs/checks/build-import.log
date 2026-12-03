@@ -1,0 +1,10 @@
+routes: 9
+  GET,HEAD     /openapi.json
+  GET,HEAD     /docs
+  GET,HEAD     /docs/oauth2-redirect
+  GET,HEAD     /redoc
+  POST         /api/review/drafts
+  GET          /api/review/drafts/{draft_id}/effective-content
+  POST         /api/review/drafts/{draft_id}/decision
+  POST         /api/review/drafts/{draft_id}/expire
+  GET          /healthz

@@ -1,0 +1,24 @@
+[project]
+name = "ai-review-draft-queue"
+version = "1.0.0"
+description = "Internal draft enqueue API, idempotency and effective-draft outbox for the model gateway review queue"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["app"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+check_untyped_defs = true

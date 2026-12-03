@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>AI 复核草稿队列 · 验收证据</title>
+<style>
+  body { font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+         margin: 32px; color: #12212e; background: #f7f9fb; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 8px; border-left: 4px solid #1f6feb; padding-left: 8px; }
+  .meta { color: #55657a; font-size: 12px; margin-bottom: 16px; }
+  table { border-collapse: collapse; width: 100%; background: #fff; font-size: 12px; }
+  th, td { border: 1px solid #d5dde6; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eaf1fa; font-weight: 600; }
+  .big { font-size: 26px; font-weight: 700; color: #1a7f37; }
+  .kv { display: flex; gap: 28px; background: #fff; border: 1px solid #d5dde6;
+         padding: 12px 16px; font-size: 13px; }
+  pre { background: #0f1c2b; color: #d7e3f0; padding: 12px; font-size: 12px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>AI 复核草稿队列 · 验收证据</h1>
+<div class="meta">生成时间 2026-12-03 16:27:47 UTC · 数据来源 docs/checks/*.log</div>
+<div class="kv">
+  <div><div class="big">47</div><div>pytest 通过</div></div>
+  <div><div class="big">0</div><div>pytest 失败</div></div>
+  <div><div class="big">23</div><div>状态项记录</div></div>
+  <div><div class="big">5</div><div>已注册端点方法</div></div>
+</div>
+
+<h2 id="ac-matrix">验收对照（AC / 状态项 / 期望 / 实测 / 证据文件）</h2>
+<table id="ac-table">
+<thead><tr><th>AC</th><th>状态项</th><th>期望</th><th>实测</th><th>证据文件</th></tr></thead>
+<tbody>
+<tr><td>AC1</td><td>同一 gw_request_id 连续提交两次</td><td>drafts=1，两次响应 draft_id 字符串相等</td><td>drafts=1，draft_id 相等，状态码 201 后 200，idempotent_replay=true</td><td>docs/checks/pytest.log test_second_submit_returns_the_same_draft_id</td></tr>
+<tr><td>AC1</td><td>同一 gw_request_id 提交三次</td><td>ai_draft_events=1，事件 draft_id 指向唯一草稿</td><td>events=1，event.draft_id 与 drafts.id 相等</td><td>docs/checks/pytest.log test_replay_does_not_add_a_second_event</td></tr>
+<tr><td>AC1</td><td>6 线程并发同一 gw_request_id</td><td>drafts=1，ai_draft_events=1</td><td>两表均为 1，6 个响应 draft_id 全等</td><td>docs/checks/pytest.log test_parallel_submits_still_create_one_draft</td></tr>
+<tr><td>AC1</td><td>数据库唯一索引</td><td>uq_drafts_gw_request_id 存在且拒绝第二行</td><td>索引存在，第二行抛 IntegrityError，drafts=1</td><td>docs/checks/pytest.log test_unique_index_is_present_and_enforced_by_postgres</td></tr>
+<tr><td>AC2</td><td>7 种不合规 ai_content</td><td>每次 422 且 drafts=0、ai_draft_events=0</td><td>7/7 返回 422 schema_validation_failed，两表 0 条</td><td>docs/checks/pytest.log test_invalid_ai_content_returns_422_and_writes_nothing</td></tr>
+<tr><td>AC2</td><td>未登记的 schema_id</td><td>422 schema_not_found，不落库</td><td>422 schema_not_found，drafts=0</td><td>docs/checks/pytest.log test_unknown_schema_id_returns_422</td></tr>
+<tr><td>AC2</td><td>未登记的 schema_version</td><td>422 schema_version_not_found，不落库</td><td>422 schema_version_not_found，drafts=0</td><td>docs/checks/pytest.log test_unknown_schema_version_returns_422</td></tr>
+<tr><td>AC2</td><td>422 之后用同一 gw_request_id 重提正确内容</td><td>201 且 drafts=1</td><td>201，drafts=1</td><td>docs/checks/pytest.log test_rejected_payload_does_not_consume_the_request_id</td></tr>
+<tr><td>AC3</td><td>outbox 插入后抛异常（服务层同一事务）</td><td>回滚后 drafts=0 且 ai_draft_events=0</td><td>事务内两表各 1 条，回滚后两表均 0 条</td><td>docs/checks/pytest.log test_rollback_after_outbox_insert_leaves_zero_rows</td></tr>
+<tr><td>AC3</td><td>outbox 写入抛异常（经 HTTP）</td><td>500，回滚后两表均 0 条</td><td>500，drafts=0，ai_draft_events=0</td><td>docs/checks/pytest.log test_api_rolls_back_both_tables_when_outbox_write_raises</td></tr>
+<tr><td>AC3</td><td>生效草稿与事件提交</td><td>同一事务产生 1 草稿 + 1 条 ai.draft.effective</td><td>join 查询命中 1 行，状态 effective</td><td>docs/checks/pytest.log test_effective_draft_and_event_are_committed_together</td></tr>
+<tr><td>AC3</td><td>pending_review 草稿</td><td>drafts=1，ai_draft_events=0</td><td>1 与 0</td><td>docs/checks/pytest.log test_pending_draft_commits_no_event</td></tr>
+<tr><td>AC4</td><td>pending_review 读取 effective-content</td><td>409 且 status=pending_review</td><td>409，detail={code:draft_not_effective,status:pending_review}</td><td>docs/checks/pytest.log test_pending_draft_returns_409</td></tr>
+<tr><td>AC4</td><td>effective 读取 effective-content</td><td>200 且 content 与入参逐字相等</td><td>200，content 相等，draft_id 相等</td><td>docs/checks/pytest.log test_effective_draft_returns_the_content</td></tr>
+<tr><td>AC4</td><td>rejected 读取 effective-content</td><td>409 且 status=rejected</td><td>409，status=rejected，事件 1 条</td><td>docs/checks/pytest.log test_rejected_draft_returns_409</td></tr>
+<tr><td>AC4</td><td>expired 读取 effective-content</td><td>409 且 status=expired</td><td>409，status=expired</td><td>docs/checks/pytest.log test_expired_draft_returns_409</td></tr>
+<tr><td>AC4</td><td>不存在的 draft_id</td><td>404 draft_not_found</td><td>404 draft_not_found</td><td>docs/checks/pytest.log test_unknown_draft_returns_404</td></tr>
+<tr><td>AC4</td><td>无服务凭证读取</td><td>401 invalid_service_token</td><td>401 invalid_service_token</td><td>docs/checks/pytest.log test_effective_content_rejects_anonymous_callers</td></tr>
+<tr><td>鉴权</td><td>入队缺凭证 / 错凭证 / 服务端未配置</td><td>401 / 401 / 503</td><td>401 / 401 / 503</td><td>docs/checks/pytest.log test_auth.py 五条</td></tr>
+<tr><td>级别</td><td>状态机 7 组参数化 + 2 条单元用例</td><td>final_level 与 status 符合规则表</td><td>9/9 与规则表一致</td><td>docs/checks/pytest.log test_state_machine.py</td></tr>
+<tr><td>投递</td><td>首次失败后重投</td><td>attempt_count=1，available_at 后移，重投成功 published_at 非空</td><td>attempt_count=1，退避期内 claimed=0，到点后 delivered=1</td><td>docs/checks/pytest.log test_failed_delivery_is_retried_after_backoff</td></tr>
+<tr><td>投递</td><td>订阅方去重</td><td>同一 draft_id 重复投递只应用 1 次</td><td>processed=1，duplicate=1</td><td>docs/checks/pytest.log test_receiver_dedupes_redelivered_events_by_draft_id</td></tr>
+<tr><td>迁移</td><td>alembic upgrade head 与模型一致性</td><td>0001 (head)，alembic check 无差异</td><td>0001 (head)，No new upgrade operations detected.</td><td>docs/checks/alembic-upgrade.log docs/checks/alembic-check.log</td></tr>
+</tbody>
+</table>
+
+<h2 id="openapi">服务实际注册的端点（来自 app.openapi()）</h2>
+<table id="openapi-table">
+<thead><tr><th>方法</th><th>路径</th><th>摘要</th><th>响应码</th></tr></thead>
+<tbody>
+<tr><td>POST</td><td>/api/review/drafts</td><td>Enqueue Draft</td><td>200, 201, 401, 422, 503</td></tr>
+<tr><td>GET</td><td>/api/review/drafts/{draft_id}/effective-content</td><td>Read Effective Content</td><td>200, 401, 404, 409, 422</td></tr>
+<tr><td>POST</td><td>/api/review/drafts/{draft_id}/decision</td><td>Decide Draft</td><td>200, 401, 404, 409, 422</td></tr>
+<tr><td>POST</td><td>/api/review/drafts/{draft_id}/expire</td><td>Expire Draft</td><td>200, 401, 404, 409, 422</td></tr>
+<tr><td>GET</td><td>/healthz</td><td>Healthz</td><td>200</td></tr>
+</tbody>
+</table>
+
+<h2 id="test-summary">pytest 实测（47 passed, 1 warning）</h2>
+<table id="test-table">
+<thead><tr><th>用例文件</th><th>通过数</th></tr></thead>
+<tbody>
+<tr><td>tests/test_ac1_idempotency.py</td><td>5</td></tr>
+<tr><td>tests/test_ac2_schema_validation.py</td><td>11</td></tr>
+<tr><td>tests/test_ac3_transaction.py</td><td>4</td></tr>
+<tr><td>tests/test_ac4_effective_content.py</td><td>7</td></tr>
+<tr><td>tests/test_auth.py</td><td>5</td></tr>
+<tr><td>tests/test_outbox_dispatch.py</td><td>6</td></tr>
+<tr><td>tests/test_state_machine.py</td><td>9</td></tr>
+</tbody>
+</table>
+
+<h2 id="db-schema">数据库结构快照（Alembic 版本 0001 (head)）</h2>
+<pre id="schema-pre">server: PostgreSQL 16.16
+dialect: postgresql
+
+table drafts
+  column id                   UUID                           NOT NULL
+  column org_id               UUID                           NULL
+  column site_id              UUID                           NULL
+  column feature_code         VARCHAR(64)                    NOT NULL
+  column source_type          VARCHAR(64)                    NOT NULL
+  column source_id            VARCHAR(128)                   NOT NULL
+  column title                VARCHAR(300)                   NOT NULL
+  column ai_content           JSONB                          NOT NULL
+  column schema_id            VARCHAR(64)                    NOT NULL
+  column schema_version       INTEGER                        NOT NULL
+  column gw_request_id        VARCHAR(128)                   NOT NULL
+  column drafter_id           VARCHAR(128)                   NOT NULL
+  column requested_level      VARCHAR(8)                     NOT NULL
+  column final_level          VARCHAR(8)                     NOT NULL
+  column status               VARCHAR(24)                    NOT NULL default=&#x27;pending_review&#x27;::character varying
+  column level_reason         VARCHAR(64)                    NOT NULL default=&#x27;auto_effective&#x27;::character varying
+  column effective_at         TIMESTAMP                      NULL
+  column rejected_at          TIMESTAMP                      NULL
+  column expired_at           TIMESTAMP                      NULL
+  column rejection_reason     TEXT                           NULL
+  column created_at           TIMESTAMP                      NOT NULL default=now()
+  column created_by           VARCHAR(128)                   NULL
+  column updated_at           TIMESTAMP                      NOT NULL default=now()
+  column deleted_at           TIMESTAMP                      NULL
+
+table ai_draft_events
+  column id                   UUID                           NOT NULL
+  column org_id               UUID                           NULL
+  column site_id              UUID                           NULL
+  column event_type           VARCHAR(32)                    NOT NULL
+  column draft_id             UUID                           NOT NULL
+  column feature_code         VARCHAR(64)                    NOT NULL
+  column source_type          VARCHAR(64)                    NOT NULL
+  column source_id            VARCHAR(128)                   NOT NULL
+  column payload              JSONB                          NOT NULL
+  column created_at           TIMESTAMP                      NOT NULL default=now()
+  column created_by           VARCHAR(128)                   NULL
+  column updated_at           TIMESTAMP                      NOT NULL default=now()
+  column deleted_at           TIMESTAMP                      NULL
+  column published_at         TIMESTAMP                      NULL
+  column attempt_count        INTEGER                        NOT NULL default=0
+  column last_error           TEXT                           NULL
+  column available_at         TIMESTAMP                      NOT NULL default=now()
+
+indexes
+  CREATE INDEX ix_ai_draft_events_draft ON public.ai_draft_events USING btree (draft_id)
+  CREATE INDEX ix_ai_draft_events_pending ON public.ai_draft_events USING btree (available_at) WHERE (published_at IS NULL)
+  CREATE UNIQUE INDEX pk_ai_draft_events ON public.ai_draft_events USING btree (id)
+  CREATE INDEX ix_drafts_source ON public.drafts USING btree (source_type, source_id)
+  CREATE INDEX ix_drafts_status ON public.drafts USING btree (status)
+  CREATE UNIQUE INDEX pk_drafts ON public.drafts USING btree (id)
+  CREATE UNIQUE INDEX uq_drafts_gw_request_id ON public.drafts USING btree (gw_request_id)
+
+constraints
+  ai_draft_events.ck_ai_draft_events_event_type: CHECK (((event_type)::text = ANY ((ARRAY[&#x27;ai.draft.effective&#x27;::character varying, &#x27;ai.draft.rejected&#x27;::character varying, &#x27;ai.draft.expired&#x27;::character varying])::text[])))
+  ai_draft_events.fk_ai_draft_events_draft_id: FOREIGN KEY (draft_id) REFERENCES drafts(id) ON DELETE RESTRICT
+  ai_draft_events.pk_ai_draft_events: PRIMARY KEY (id)
+  drafts.ck_drafts_final_level: CHECK (((final_level)::text = ANY ((ARRAY[&#x27;L1&#x27;::character varying, &#x27;L2&#x27;::character varying, &#x27;L3&#x27;::character varying])::text[])))
+  drafts.ck_drafts_requested_level: CHECK (((requested_level)::text = ANY ((ARRAY[&#x27;L1&#x27;::character varying, &#x27;L2&#x27;::character varying, &#x27;L3&#x27;::character varying])::text[])))
+  drafts.ck_drafts_status: CHECK (((status)::text = ANY ((ARRAY[&#x27;pending_review&#x27;::character varying, &#x27;effective&#x27;::character varying, &#x27;rejected&#x27;::character varying, &#x27;expired&#x27;::character varying])::text[])))
+  drafts.pk_drafts: PRIMARY KEY (id)
+  drafts.uq_drafts_gw_request_id: UNIQUE (gw_request_id)
+</pre>
+</body>
+</html>

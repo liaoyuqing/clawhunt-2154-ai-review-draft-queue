@@ -1,0 +1,66 @@
+server: PostgreSQL 16.16
+dialect: postgresql
+
+table drafts
+  column id                   UUID                           NOT NULL
+  column org_id               UUID                           NULL
+  column site_id              UUID                           NULL
+  column feature_code         VARCHAR(64)                    NOT NULL
+  column source_type          VARCHAR(64)                    NOT NULL
+  column source_id            VARCHAR(128)                   NOT NULL
+  column title                VARCHAR(300)                   NOT NULL
+  column ai_content           JSONB                          NOT NULL
+  column schema_id            VARCHAR(64)                    NOT NULL
+  column schema_version       INTEGER                        NOT NULL
+  column gw_request_id        VARCHAR(128)                   NOT NULL
+  column drafter_id           VARCHAR(128)                   NOT NULL
+  column requested_level      VARCHAR(8)                     NOT NULL
+  column final_level          VARCHAR(8)                     NOT NULL
+  column status               VARCHAR(24)                    NOT NULL default='pending_review'::character varying
+  column level_reason         VARCHAR(64)                    NOT NULL default='auto_effective'::character varying
+  column effective_at         TIMESTAMP                      NULL
+  column rejected_at          TIMESTAMP                      NULL
+  column expired_at           TIMESTAMP                      NULL
+  column rejection_reason     TEXT                           NULL
+  column created_at           TIMESTAMP                      NOT NULL default=now()
+  column created_by           VARCHAR(128)                   NULL
+  column updated_at           TIMESTAMP                      NOT NULL default=now()
+  column deleted_at           TIMESTAMP                      NULL
+
+table ai_draft_events
+  column id                   UUID                           NOT NULL
+  column org_id               UUID                           NULL
+  column site_id              UUID                           NULL
+  column event_type           VARCHAR(32)                    NOT NULL
+  column draft_id             UUID                           NOT NULL
+  column feature_code         VARCHAR(64)                    NOT NULL
+  column source_type          VARCHAR(64)                    NOT NULL
+  column source_id            VARCHAR(128)                   NOT NULL
+  column payload              JSONB                          NOT NULL
+  column created_at           TIMESTAMP                      NOT NULL default=now()
+  column created_by           VARCHAR(128)                   NULL
+  column updated_at           TIMESTAMP                      NOT NULL default=now()
+  column deleted_at           TIMESTAMP                      NULL
+  column published_at         TIMESTAMP                      NULL
+  column attempt_count        INTEGER                        NOT NULL default=0
+  column last_error           TEXT                           NULL
+  column available_at         TIMESTAMP                      NOT NULL default=now()
+
+indexes
+  CREATE INDEX ix_ai_draft_events_draft ON public.ai_draft_events USING btree (draft_id)
+  CREATE INDEX ix_ai_draft_events_pending ON public.ai_draft_events USING btree (available_at) WHERE (published_at IS NULL)
+  CREATE UNIQUE INDEX pk_ai_draft_events ON public.ai_draft_events USING btree (id)
+  CREATE INDEX ix_drafts_source ON public.drafts USING btree (source_type, source_id)
+  CREATE INDEX ix_drafts_status ON public.drafts USING btree (status)
+  CREATE UNIQUE INDEX pk_drafts ON public.drafts USING btree (id)
+  CREATE UNIQUE INDEX uq_drafts_gw_request_id ON public.drafts USING btree (gw_request_id)
+
+constraints
+  ai_draft_events.ck_ai_draft_events_event_type: CHECK (((event_type)::text = ANY ((ARRAY['ai.draft.effective'::character varying, 'ai.draft.rejected'::character varying, 'ai.draft.expired'::character varying])::text[])))
+  ai_draft_events.fk_ai_draft_events_draft_id: FOREIGN KEY (draft_id) REFERENCES drafts(id) ON DELETE RESTRICT
+  ai_draft_events.pk_ai_draft_events: PRIMARY KEY (id)
+  drafts.ck_drafts_final_level: CHECK (((final_level)::text = ANY ((ARRAY['L1'::character varying, 'L2'::character varying, 'L3'::character varying])::text[])))
+  drafts.ck_drafts_requested_level: CHECK (((requested_level)::text = ANY ((ARRAY['L1'::character varying, 'L2'::character varying, 'L3'::character varying])::text[])))
+  drafts.ck_drafts_status: CHECK (((status)::text = ANY ((ARRAY['pending_review'::character varying, 'effective'::character varying, 'rejected'::character varying, 'expired'::character varying])::text[])))
+  drafts.pk_drafts: PRIMARY KEY (id)
+  drafts.uq_drafts_gw_request_id: UNIQUE (gw_request_id)

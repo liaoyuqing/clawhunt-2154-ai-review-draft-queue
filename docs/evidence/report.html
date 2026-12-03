@@ -20,11 +20,11 @@
 </head>
 <body>
 <h1>AI 复核草稿队列 · 验收证据</h1>
-<div class="meta">生成时间 2026-12-03 18:15:15 UTC · 数据来源 docs/checks/*.log</div>
+<div class="meta">生成时间 2026-12-03 19:50:35 UTC · 数据来源 docs/checks/*.log</div>
 <div class="kv">
-  <div><div class="big">58</div><div>pytest 通过</div></div>
+  <div><div class="big">62</div><div>pytest 通过</div></div>
   <div><div class="big">0</div><div>pytest 失败</div></div>
-  <div><div class="big">29</div><div>状态项记录</div></div>
+  <div><div class="big">33</div><div>状态项记录</div></div>
   <div><div class="big">5</div><div>已注册端点方法</div></div>
 </div>
 
@@ -36,6 +36,9 @@
 <tr><td>AC1</td><td>同一 gw_request_id 提交三次</td><td>ai_draft_events=1，事件 draft_id 指向唯一草稿</td><td>events=1，event.draft_id 与 drafts.id 相等</td><td>docs/checks/pytest.log test_replay_does_not_add_a_second_event</td></tr>
 <tr><td>AC1</td><td>6 线程并发同一 gw_request_id</td><td>drafts=1，ai_draft_events=1</td><td>两表均为 1，6 个响应 draft_id 全等</td><td>docs/checks/pytest.log test_parallel_submits_still_create_one_draft</td></tr>
 <tr><td>AC1</td><td>数据库唯一索引</td><td>uq_drafts_gw_request_id 存在且拒绝第二行</td><td>索引存在，第二行抛 IntegrityError，drafts=1</td><td>docs/checks/pytest.log test_unique_index_is_present_and_enforced_by_postgres</td></tr>
+<tr><td>AC1</td><td>幂等插入的 SQL 形态</td><td>ON CONFLICT (gw_request_id) DO NOTHING RETURNING id，无 SAVEPOINT</td><td>编译产物含该子句且不含 SAVEPOINT</td><td>docs/checks/pytest.log test_insert_statement_uses_on_conflict_do_nothing</td></tr>
+<tr><td>AC1</td><td>冲突回读后同一事务仍可提交</td><td>第二次 created=false 且 draft_id 相同，提交后 drafts=1</td><td>断言通过，drafts=1</td><td>docs/checks/pytest.log test_replay_keeps_the_transaction_usable</td></tr>
+<tr><td>AC1</td><td>插入后失败回滚并重试同一 gw_request_id</td><td>回滚后 drafts=0；重试 created=true，drafts=1</td><td>先 0 条，重试后 1 条</td><td>docs/checks/pytest.log test_failure_after_insert_rolls_the_row_back_and_the_retry_succeeds</td></tr>
 <tr><td>AC2</td><td>7 种不合规 ai_content</td><td>每次 422 且 drafts=0、ai_draft_events=0</td><td>7/7 返回 422 schema_validation_failed，两表 0 条</td><td>docs/checks/pytest.log test_invalid_ai_content_returns_422_and_writes_nothing</td></tr>
 <tr><td>AC2</td><td>未登记的 schema_id</td><td>422 schema_not_found，不落库</td><td>422 schema_not_found，drafts=0</td><td>docs/checks/pytest.log test_unknown_schema_id_returns_422</td></tr>
 <tr><td>AC2</td><td>未登记的 schema_version</td><td>422 schema_version_not_found，不落库</td><td>422 schema_version_not_found，drafts=0</td><td>docs/checks/pytest.log test_unknown_schema_version_returns_422</td></tr>
@@ -44,6 +47,7 @@
 <tr><td>AC3</td><td>outbox 写入抛异常（经 HTTP）</td><td>500，回滚后两表均 0 条</td><td>500，drafts=0，ai_draft_events=0</td><td>docs/checks/pytest.log test_api_rolls_back_both_tables_when_outbox_write_raises</td></tr>
 <tr><td>AC3</td><td>生效草稿与事件提交</td><td>同一事务产生 1 草稿 + 1 条 ai.draft.effective</td><td>join 查询命中 1 行，状态 effective</td><td>docs/checks/pytest.log test_effective_draft_and_event_are_committed_together</td></tr>
 <tr><td>AC3</td><td>pending_review 草稿</td><td>drafts=1，ai_draft_events=0</td><td>1 与 0</td><td>docs/checks/pytest.log test_pending_draft_commits_no_event</td></tr>
+<tr><td>AC3</td><td>按需求三种状态各写 outbox</td><td>rejected 写 ai.draft.rejected、expired 写 ai.draft.expired，各 1 条</td><td>两行 event_type 与状态一一对应，drafts=2 events=2</td><td>docs/checks/pytest.log test_reject_and_expire_write_their_own_event_types</td></tr>
 <tr><td>AC4</td><td>pending_review 读取 effective-content</td><td>409 且 status=pending_review</td><td>409，detail={code:draft_not_effective,status:pending_review}</td><td>docs/checks/pytest.log test_pending_draft_returns_409</td></tr>
 <tr><td>AC4</td><td>effective 读取 effective-content</td><td>200 且 content 与入参逐字相等</td><td>200，content 相等，draft_id 相等</td><td>docs/checks/pytest.log test_effective_draft_returns_the_content</td></tr>
 <tr><td>AC4</td><td>rejected 读取 effective-content</td><td>409 且 status=rejected</td><td>409，status=rejected，事件 1 条</td><td>docs/checks/pytest.log test_rejected_draft_returns_409</td></tr>
@@ -76,13 +80,13 @@
 </tbody>
 </table>
 
-<h2 id="test-summary">pytest 实测（58 passed, 1 warning）</h2>
+<h2 id="test-summary">pytest 实测（62 passed, 1 warning）</h2>
 <table id="test-table">
 <thead><tr><th>用例文件</th><th>通过数</th></tr></thead>
 <tbody>
-<tr><td>tests/test_ac1_idempotency.py</td><td>5</td></tr>
+<tr><td>tests/test_ac1_idempotency.py</td><td>8</td></tr>
 <tr><td>tests/test_ac2_schema_validation.py</td><td>11</td></tr>
-<tr><td>tests/test_ac3_transaction.py</td><td>4</td></tr>
+<tr><td>tests/test_ac3_transaction.py</td><td>5</td></tr>
 <tr><td>tests/test_ac4_effective_content.py</td><td>7</td></tr>
 <tr><td>tests/test_auth.py</td><td>5</td></tr>
 <tr><td>tests/test_compose_contract.py</td><td>3</td></tr>

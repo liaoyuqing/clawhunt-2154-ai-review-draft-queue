@@ -1,12 +1,12 @@
 ﻿# command | EXIT | seconds | key output (raw logs live next to this file)
-python -m mypy | EXIT=0 | 12s | Success: no issues found in 18 source files
+python -m mypy | EXIT=0 | 2s | Success: no issues found in 18 source files
 python -m ruff check . | EXIT=0 | 1s | All checks passed!
 python -m ruff format --check . | EXIT=0 | 1s | 36 files already formatted
-python -m pytest -v --tb=short | EXIT=0 | 31s | ======================= 58 passed, 1 warning in 28.04s ========================
+python -m pytest -v --tb=short | EXIT=0 | 30s | ======================= 62 passed, 1 warning in 27.11s ========================
 python -m compileall -q app alembic tests | EXIT=0 | 1s | no output, open the log
-python scripts/import_check.py | EXIT=0 | 3s | routes: 9
-alembic upgrade head | EXIT=0 | 3s | INFO  [alembic.runtime.migration] Will assume transactional DDL.
-alembic current | EXIT=0 | 3s | 0001 (head)
-alembic check | EXIT=0 | 4s | No new upgrade operations detected.
+python scripts/import_check.py | EXIT=0 | 2s | routes: 9
+alembic upgrade head | EXIT=0 | 2s | INFO  [alembic.runtime.migration] Will assume transactional DDL.
+alembic current | EXIT=0 | 2s | 0001 (head)
+alembic check | EXIT=0 | 3s | No new upgrade operations detected.
 python scripts/schema_snapshot.py | EXIT=0 | 3s | wrote docs\checks\schema.log
-python scripts/build_evidence_page.py | EXIT=0 | 3s | ac_rows=29 passed=58 failed=0 endpoints=5
+python scripts/build_evidence_page.py | EXIT=0 | 2s | ac_rows=33 passed=62 failed=0 endpoints=5

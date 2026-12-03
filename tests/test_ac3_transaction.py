@@ -67,6 +67,43 @@ def test_effective_draft_and_event_are_committed_together(client, db, payload):
     assert str(row.draft_id) == draft_id
 
 
+def test_reject_and_expire_write_their_own_event_types(client, db, payload):
+    """The requirement names three event types; each state change writes its own row."""
+    rejected_id = client.post(
+        ENDPOINT,
+        json=payload(
+            feature_code="review.contract_note",
+            requested_level="L1",
+            gw_request_id="gw-ac3-rejected",
+        ),
+    ).json()["draft_id"]
+    rejected = client.post(
+        f"{ENDPOINT}/{rejected_id}/decision",
+        json={"action": "reject", "reviewer_id": "reviewer-1", "reason": "tone"},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+
+    expired_id = client.post(
+        ENDPOINT,
+        json=payload(
+            feature_code="review.contract_note",
+            requested_level="L1",
+            gw_request_id="gw-ac3-expired",
+        ),
+    ).json()["draft_id"]
+    expired = client.post(f"{ENDPOINT}/{expired_id}/expire", json={"reason": "stale"})
+    assert expired.status_code == 200
+    assert expired.json()["status"] == "expired"
+
+    rows = db.execute(text("select event_type, draft_id from ai_draft_events")).all()
+    by_draft = {str(row.draft_id): row.event_type for row in rows}
+    assert by_draft[str(rejected_id)] == "ai.draft.rejected"
+    assert by_draft[str(expired_id)] == "ai.draft.expired"
+    assert count_rows(db, "drafts") == 2
+    assert count_rows(db, "ai_draft_events") == 2
+
+
 def test_pending_draft_commits_no_event(client, db, payload):
     response = client.post(
         ENDPOINT,

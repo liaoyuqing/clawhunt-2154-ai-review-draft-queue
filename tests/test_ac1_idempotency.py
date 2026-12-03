@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
 from tests.support import ENDPOINT, TEST_TOKEN, build_payload, count_rows
@@ -37,6 +38,58 @@ def test_replay_does_not_add_a_second_event(client, db, payload):
     event = db.execute(text("select draft_id from ai_draft_events")).one()
     draft = db.execute(text("select id from drafts")).one()
     assert str(event.draft_id) == str(draft.id)
+
+
+def test_insert_statement_uses_on_conflict_do_nothing():
+    """The duplicate is resolved by the unique index, not by a savepoint."""
+    from app.services.drafts import build_insert_statement
+
+    compiled = str(
+        build_insert_statement({"gw_request_id": "gw-ac1-sql"}).compile(
+            dialect=postgresql.dialect()
+        )
+    ).upper()
+    assert "ON CONFLICT (GW_REQUEST_ID) DO NOTHING" in compiled
+    assert "RETURNING" in compiled
+    assert "SAVEPOINT" not in compiled
+
+
+def test_replay_keeps_the_transaction_usable(db, payload):
+    """A conflicting insert must not abort the surrounding transaction."""
+    from app.schemas import DraftEnqueueRequest
+    from app.services import drafts as draft_service
+
+    request = DraftEnqueueRequest(**payload(gw_request_id="gw-ac1-usable"))
+
+    with db.begin():
+        created = draft_service.enqueue_draft(db, request)
+        replayed = draft_service.enqueue_draft(db, request)
+        assert created.created is True
+        assert replayed.created is False
+        assert replayed.draft.id == created.draft.id
+
+    assert count_rows(db, "drafts") == 1
+
+
+def test_failure_after_insert_rolls_the_row_back_and_the_retry_succeeds(db, payload):
+    """No savepoint means a later failure rolls back the insert with everything else."""
+    from app.schemas import DraftEnqueueRequest
+    from app.services import drafts as draft_service
+
+    request = DraftEnqueueRequest(**payload(gw_request_id="gw-ac1-retry"))
+
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        with db.begin():
+            draft_service.enqueue_draft(db, request)
+            raise RuntimeError("simulated crash after the insert")
+
+    assert count_rows(db, "drafts") == 0
+
+    db.rollback()  # the count above opened a read transaction; close it first
+    with db.begin():
+        retried = draft_service.enqueue_draft(db, request)
+    assert retried.created is True
+    assert count_rows(db, "drafts") == 1
 
 
 def test_distinct_request_ids_create_distinct_drafts(client, db, payload):

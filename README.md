@@ -37,7 +37,7 @@ app/
   workers/outbox_dispatcher.py 至少一次投递任务（FOR UPDATE SKIP LOCKED + 指数退避）
   subscribers/reference_receiver.py 订阅方参考实现（按 draft_id 去重）
 alembic/versions/0001_create_drafts_and_ai_draft_events.py  唯一一条迁移
-tests/                        58 条用例，跑真实 PostgreSQL 16
+tests/                        62 条用例，跑真实 PostgreSQL 16
 scripts/                      取证脚本（schema 快照、证据页、截图）
 docs/checks/                  命令原始输出与 ac-states.log
 docs/evidence/                截图与证据页
@@ -96,7 +96,7 @@ alembic check              # 期望 No new upgrade operations detected.
 - `drafts`：业务表，含 `id`(UUID) / `org_id` / `site_id` / `created_at` / `created_by` / `updated_at` / `deleted_at`，以及 `feature_code`、`source_type`、`source_id`、`title`、`ai_content`(JSONB)、`schema_id`、`schema_version`、`gw_request_id`、`drafter_id`、`requested_level`、`final_level`、`status`、`level_reason`、`effective_at`、`rejected_at`、`expired_at`、`rejection_reason`。
 - `ai_draft_events`：outbox 表，含 `id`(UUID) / `org_id` / `site_id` / `created_at` / `created_by` / `updated_at` / `deleted_at`，以及 `event_type`、`draft_id`(外键 → `drafts.id`)、`feature_code`、`source_type`、`source_id`、`payload`(JSONB)、`published_at`、`attempt_count`、`last_error`、`available_at`。
 
-幂等靠数据库唯一约束 `uq_drafts_gw_request_id`（`drafts.gw_request_id` 唯一索引）实现，不依赖进程内缓存：并发重复提交时后到的事务在 SAVEPOINT 内收到唯一冲突，回读已有草稿并返回同一个 `draft_id`。
+幂等靠数据库唯一约束 `uq_drafts_gw_request_id`（`drafts.gw_request_id` 唯一索引）实现，不依赖进程内缓存：插入语句是 `INSERT ... ON CONFLICT (gw_request_id) DO NOTHING RETURNING id`，重复提交时 PostgreSQL 在唯一索引上直接判冲突、返回 0 行，服务在同一事务内回读已有草稿并返回同一个 `draft_id`。整条链路只有一个外层事务，没有 SAVEPOINT，因此后续步骤失败会把这次插入一起回滚，重试同一 `gw_request_id` 时表里本来就是空的。
 
 部分索引 `ix_ai_draft_events_pending`（`available_at`，条件 `published_at IS NULL`）供投递任务领取未发布事件。
 

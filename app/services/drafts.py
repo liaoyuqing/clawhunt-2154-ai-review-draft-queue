@@ -6,18 +6,22 @@ ai_draft_events row atomic: if anything raises before commit, PostgreSQL rolls
 back both.
 
 Idempotency is enforced by the unique index on drafts.gw_request_id (constraint
-uq_drafts_gw_request_id), not by a process-local cache: a conflicting insert is
-caught inside a savepoint and the existing draft is read back.
+uq_drafts_gw_request_id), not by a process-local cache: the insert is written as
+INSERT ... ON CONFLICT (gw_request_id) DO NOTHING RETURNING id, so PostgreSQL
+resolves a duplicate on the index itself. A conflict returns no row and the
+existing draft is read back in the same transaction. There is exactly one
+transaction per request and no savepoint, so a failure later in the request
+rolls the whole thing back and a retry starts from an empty table.
 """
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Insert, Table, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.models import AiDraftEvent, Draft
@@ -29,6 +33,10 @@ from app.services.schema_registry import validate_ai_content
 
 class DraftNotFound(Exception):
     """No live draft with that id."""
+
+
+class DraftInsertRace(Exception):
+    """ON CONFLICT reported a duplicate but the row could not be read back."""
 
 
 class DraftStateConflict(Exception):
@@ -59,6 +67,29 @@ def _find_by_request_id(session: Session, gw_request_id: str) -> Draft | None:
     ).scalar_one_or_none()
 
 
+def build_insert_statement(values: dict[str, Any]) -> Insert:
+    """INSERT ... ON CONFLICT (gw_request_id) DO NOTHING RETURNING id.
+
+    The unique index uq_drafts_gw_request_id decides the race, so a duplicate
+    request yields zero returned rows instead of an IntegrityError and the
+    surrounding transaction is never aborted. No savepoint is involved.
+    """
+    table = cast(Table, Draft.__table__)
+    return (
+        pg_insert(table)
+        .values(**values)
+        .on_conflict_do_nothing(index_elements=["gw_request_id"])
+        .returning(table.c.id)
+    )
+
+
+def _insert_draft(session: Session, values: dict[str, Any]) -> uuid.UUID | None:
+    inserted: uuid.UUID | None = session.execute(
+        build_insert_statement(values)
+    ).scalar_one_or_none()
+    return inserted
+
+
 def enqueue_draft(
     session: Session,
     payload: DraftEnqueueRequest,
@@ -73,43 +104,39 @@ def enqueue_draft(
     validate_ai_content(payload.schema_id, payload.schema_version, payload.ai_content)
     decision = decide(payload.feature_code, payload.requested_level, payload.ai_content)
 
-    existing = _find_by_request_id(session, payload.gw_request_id)
-    if existing is not None:
-        return EnqueueResult(draft=existing, created=False, event_ids=[])
-
     now = utcnow()
-    draft = Draft(
-        id=uuid.uuid4(),
-        org_id=org_id,
-        site_id=site_id,
-        feature_code=payload.feature_code,
-        source_type=payload.source_type,
-        source_id=payload.source_id,
-        title=payload.title,
-        ai_content=payload.ai_content,
-        schema_id=payload.schema_id,
-        schema_version=payload.schema_version,
-        gw_request_id=payload.gw_request_id,
-        drafter_id=payload.drafter_id,
-        requested_level=payload.requested_level,
-        final_level=decision.final_level,
-        status=decision.status,
-        level_reason=decision.reason,
-        effective_at=now if decision.status == "effective" else None,
-        created_by=payload.drafter_id,
-    )
-
-    try:
-        with session.begin_nested():
-            session.add(draft)
-            session.flush()
-    except IntegrityError:
-        # Unique index uq_drafts_gw_request_id rejected the row: another caller
-        # won the race, so this request replays instead of creating a second draft.
+    values: dict[str, Any] = {
+        "id": uuid.uuid4(),
+        "org_id": org_id,
+        "site_id": site_id,
+        "feature_code": payload.feature_code,
+        "source_type": payload.source_type,
+        "source_id": payload.source_id,
+        "title": payload.title,
+        "ai_content": payload.ai_content,
+        "schema_id": payload.schema_id,
+        "schema_version": payload.schema_version,
+        "gw_request_id": payload.gw_request_id,
+        "drafter_id": payload.drafter_id,
+        "requested_level": payload.requested_level,
+        "final_level": decision.final_level,
+        "status": decision.status,
+        "level_reason": decision.reason,
+        "effective_at": now if decision.status == "effective" else None,
+        "created_by": payload.drafter_id,
+        "created_at": now,
+        "updated_at": now,
+    }
+    inserted_id = _insert_draft(session, values)
+    if inserted_id is None:
+        # ON CONFLICT DO NOTHING returned no row: another caller already owns
+        # this gw_request_id, so replay its draft instead of creating a second.
         existing = _find_by_request_id(session, payload.gw_request_id)
         if existing is None:
-            raise
+            raise DraftInsertRace(payload.gw_request_id)
         return EnqueueResult(draft=existing, created=False, event_ids=[])
+
+    draft = session.execute(select(Draft).where(Draft.id == inserted_id)).scalar_one()
 
     event_ids: list[uuid.UUID] = []
     if draft.status == "effective":

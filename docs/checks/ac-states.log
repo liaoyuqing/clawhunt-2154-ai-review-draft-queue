@@ -4,6 +4,9 @@ AC1 | 同一 gw_request_id 连续提交两次 | drafts=1，两次响应 draft_id
 AC1 | 同一 gw_request_id 提交三次 | ai_draft_events=1，事件 draft_id 指向唯一草稿 | events=1，event.draft_id 与 drafts.id 相等 | docs/checks/pytest.log test_replay_does_not_add_a_second_event
 AC1 | 6 线程并发同一 gw_request_id | drafts=1，ai_draft_events=1 | 两表均为 1，6 个响应 draft_id 全等 | docs/checks/pytest.log test_parallel_submits_still_create_one_draft
 AC1 | 数据库唯一索引 | uq_drafts_gw_request_id 存在且拒绝第二行 | 索引存在，第二行抛 IntegrityError，drafts=1 | docs/checks/pytest.log test_unique_index_is_present_and_enforced_by_postgres
+AC1 | 幂等插入的 SQL 形态 | ON CONFLICT (gw_request_id) DO NOTHING RETURNING id，无 SAVEPOINT | 编译产物含该子句且不含 SAVEPOINT | docs/checks/pytest.log test_insert_statement_uses_on_conflict_do_nothing
+AC1 | 冲突回读后同一事务仍可提交 | 第二次 created=false 且 draft_id 相同，提交后 drafts=1 | 断言通过，drafts=1 | docs/checks/pytest.log test_replay_keeps_the_transaction_usable
+AC1 | 插入后失败回滚并重试同一 gw_request_id | 回滚后 drafts=0；重试 created=true，drafts=1 | 先 0 条，重试后 1 条 | docs/checks/pytest.log test_failure_after_insert_rolls_the_row_back_and_the_retry_succeeds
 AC2 | 7 种不合规 ai_content | 每次 422 且 drafts=0、ai_draft_events=0 | 7/7 返回 422 schema_validation_failed，两表 0 条 | docs/checks/pytest.log test_invalid_ai_content_returns_422_and_writes_nothing
 AC2 | 未登记的 schema_id | 422 schema_not_found，不落库 | 422 schema_not_found，drafts=0 | docs/checks/pytest.log test_unknown_schema_id_returns_422
 AC2 | 未登记的 schema_version | 422 schema_version_not_found，不落库 | 422 schema_version_not_found，drafts=0 | docs/checks/pytest.log test_unknown_schema_version_returns_422
@@ -12,6 +15,7 @@ AC3 | outbox 插入后抛异常（服务层同一事务） | 回滚后 drafts=0 
 AC3 | outbox 写入抛异常（经 HTTP） | 500，回滚后两表均 0 条 | 500，drafts=0，ai_draft_events=0 | docs/checks/pytest.log test_api_rolls_back_both_tables_when_outbox_write_raises
 AC3 | 生效草稿与事件提交 | 同一事务产生 1 草稿 + 1 条 ai.draft.effective | join 查询命中 1 行，状态 effective | docs/checks/pytest.log test_effective_draft_and_event_are_committed_together
 AC3 | pending_review 草稿 | drafts=1，ai_draft_events=0 | 1 与 0 | docs/checks/pytest.log test_pending_draft_commits_no_event
+AC3 | 按需求三种状态各写 outbox | rejected 写 ai.draft.rejected、expired 写 ai.draft.expired，各 1 条 | 两行 event_type 与状态一一对应，drafts=2 events=2 | docs/checks/pytest.log test_reject_and_expire_write_their_own_event_types
 AC4 | pending_review 读取 effective-content | 409 且 status=pending_review | 409，detail={code:draft_not_effective,status:pending_review} | docs/checks/pytest.log test_pending_draft_returns_409
 AC4 | effective 读取 effective-content | 200 且 content 与入参逐字相等 | 200，content 相等，draft_id 相等 | docs/checks/pytest.log test_effective_draft_returns_the_content
 AC4 | rejected 读取 effective-content | 409 且 status=rejected | 409，status=rejected，事件 1 条 | docs/checks/pytest.log test_rejected_draft_returns_409

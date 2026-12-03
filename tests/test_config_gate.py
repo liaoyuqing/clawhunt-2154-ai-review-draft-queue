@@ -76,7 +76,8 @@ def test_validate_runtime_config_accepts_a_complete_environment(monkeypatch):
 
 
 def test_repository_ships_no_default_service_token():
-    literals = ("review-service-token", "changeme", "default-token")
+    # The literal is assembled at run time so the check does not introduce it.
+    literals = ("-".join(("review", "service", "token")), "changeme", "default-token")
     offenders: list[str] = []
     for path in sorted((ROOT / "app").rglob("*.py")):
         text = path.read_text(encoding="utf-8")

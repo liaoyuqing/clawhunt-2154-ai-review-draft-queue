@@ -38,7 +38,7 @@ app/
   subscribers/reference_receiver.py 订阅方参考实现（按 draft_id 去重）
 alembic/versions/0001_create_drafts_and_ai_draft_events.py  唯一一条迁移
 tests/                        62 条用例，跑真实 PostgreSQL 16
-scripts/                      取证脚本（schema 快照、证据页、截图）
+scripts/                      离线自检、取证脚本（schema 快照、证据页、截图）
 docs/checks/                  命令原始输出与 ac-states.log
 docs/evidence/                截图与证据页
 ```
@@ -173,7 +173,14 @@ uvicorn app.main:app --host <bind-address> --port 8080
 
 ## 9. 测试
 
-测试只跑真实 PostgreSQL 16，没有 SQLite 回退；连不上库就直接退出（退出码 2），不会静默跳过。
+先跑离线自检：不碰数据库、容器或网络，只断言与数据库无关的契约（幂等 SQL 编译产物、`ai_content` schema 闸门、级别判定、outbox payload、迁移版本可解析）。
+
+```bash
+python scripts/offline_selfcheck.py
+# 末行 RESULT: offline self-check passed，退出码 0
+```
+
+下面的用例只跑真实 PostgreSQL 16，没有 SQLite 回退：AC1 的端到端幂等与 AC3 的事务回滚依赖唯一索引和真实事务，离线自检不替代这部分；连不上库就直接退出（退出码 2），不会静默跳过。
 
 ```bash
 export TEST_DATABASE_URL='postgresql+psycopg://<user>:<password>@<db-host>:15433/ai_review'
@@ -197,7 +204,7 @@ python -m pytest -v
 
 ## 10. 证据
 
-- `docs/checks/`：`deps-install.log`、`alembic-upgrade.log`、`alembic-current.log`、`alembic-check.log`、`pytest.log`、`mypy.log`、`ruff.log`、`build.log`、`schema.log`、`ac-states.log`（AC / 状态项 / 期望 / 实测 / 证据文件 五列）。
+- `docs/checks/`：`offline-selfcheck.log`、`deps-install.log`、`alembic-upgrade.log`、`alembic-current.log`、`alembic-check.log`、`pytest.log`、`mypy.log`、`ruff.log`、`build.log`、`schema.log`、`ac-states.log`（AC / 状态项 / 期望 / 实测 / 证据文件 五列）。
 - `docs/evidence/`：`report.html`（由真实日志生成的证据页）与截图。
 - 重新生成：`python scripts/schema_snapshot.py`、`python scripts/build_evidence_page.py`、`python scripts/capture_evidence.py --base-url <服务地址> --outdir docs/evidence`。
 
